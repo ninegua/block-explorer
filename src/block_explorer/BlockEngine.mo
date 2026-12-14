@@ -84,9 +84,14 @@ module {
   // ---------------------------------------------------------------------
 
   // A step's budget for applying, by the instruction counter (spec
-  // "Storing apart from applying"): 1.8B, so a step ends within one DTS
-  // slice and a round runs one step, two at most.
-  public let APPLY_LIMIT : Nat = 1_800_000_000;
+  // "Storing apart from applying"): 20B since 2026-12-14 (1.8B before, a
+  // step a round), so a mainnet block, 12–17B, is applied in one step: a
+  // message over several rounds (DTS), while the canister's other updates
+  // wait. The worst block consensus allows (about 111K outputs, some
+  // 34–45B) takes two or three, each within the message's 40B, with room
+  // for what runs past the budget (the last input or output, the block's
+  // end, the mempool's settle).
+  public let APPLY_LIMIT : Nat = 20_000_000_000;
 
   // ---------------------------------------------------------------------
   // Types.
@@ -153,13 +158,17 @@ module {
   // undone, so its spends so far don't stand. `#undone`: an undo is done
   // with block `hash` at `height`, of `txCount` transactions: the block in
   // progress (`inProgress`, its F), or one applied whole (null), whose
-  // transactions re-enter the mempool (step 2f).
+  // transactions re-enter the mempool (step 2f). `#rest`: the step of the
+  // chain that applies ends (RawBlocks.step, not the engine), and its
+  // message with it: a block may be half applied, and the reads come
+  // before the next step.
   public type Apply = {
     #spend : (Nat, Blob, Nat);
     #tx : { f : Nat; pos : Nat; hash : Blob; height : Nat; rbf : Bool };
     #finish;
     #undo;
     #undone : { hash : Blob; height : Nat; txCount : Nat; inProgress : ?Nat };
+    #rest;
   };
 
   // An `onApply` that does nothing.
