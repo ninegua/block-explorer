@@ -311,18 +311,19 @@ malformed first calls are rejected cheaply.
 ### Query calls
 
 - `get(req : QueryRequest)` — the typed query: one call for all a view
-  needs, read from one state. Parts are optional fields:
-  `chain` (tip, block count, forks, txid status, txid tip), `sync`
-  (status, expected_next, cycles, spent-index/rates/records start),
-  `uploaders`, `blocks`, `block` (with optional paginated txs, siblings,
-  summary, mediantime), `txs` (by txid, internal order, with prevouts,
-  spent flags, mempool placement/conflicts/records), `script` (unspent
-  count/sum, UTXO page, mempool stats), `mempool`, `mempool_summary`,
-  `mempool_page`, `mempool_blocks` (projected blocks + fee estimates), and
-  `double_spends`. The reply always carries `state_time` and the tip, and
-  returns raw bytes/scripts/amounts (no hex, addresses, names, or JSON).
-  Limits and errors are in [docs/utxo-set-spec.md](docs/utxo-set-spec.md),
-  “After Stage 1: the typed query”, and `main.mo`/`Query.mo`.
+  needs, read from one state. Parts are optional fields: `chain` (tip,
+  block count, forks, txid status, txid tip), `sync` (status,
+  expected_next, cycles, spent-index/rates/records start), `uploaders`,
+  `blocks`, `block` (with optional paginated txs, siblings, summary,
+  mediantime), `txs` (by txid, internal order, with prevouts, spent flags,
+  mempool placement/conflicts/records), `script` (unspent count/sum and
+  UTXO page, both from the confirmed set alone, and mempool stats),
+  `mempool`, `mempool_summary`, `mempool_page`, `mempool_blocks`
+  (projected blocks + fee estimates), and `double_spends`. The reply
+  always carries `state_time` and the tip, and returns raw
+  bytes/scripts/amounts (no hex, addresses, names, or JSON). Limits and
+  errors are in [docs/utxo-set-spec.md](docs/utxo-set-spec.md), “After
+  Stage 1: the typed query”, and `main.mo`/`Query.mo`.
 - `get_view(height : ?Nat)` — tip + total + forks + canonical block at
   height + all siblings at that height.
 - `get_by_hash(hash_be_hex : Text)` — single-block lookup.
@@ -423,11 +424,15 @@ is in transition after a reorg):
   `mempool_stats` comes from the counted mempool transactions (or zeros
   without a mempool view).
 - `GET /api/address/:address/utxo` and `/api/scripthash/:hash/utxo` —
-  newest first, paged with `?limit=` (default and most 500) and
-  `&after=<txid>:<vout>` (last of the previous page; 400 if it is no
-  longer an unspent output of that address). Confirmed outputs only: unlike
-  electrs's, the list ignores the mempool, so it still has outputs a
-  mempool transaction spends and lacks those one creates.
+  as the mempool leaves them, like electrs's: without the outputs a
+  counted mempool transaction spends, with those one creates and none
+  spends (`"confirmed":false`). Newest first, so the unconfirmed come
+  before the confirmed. Paged with `?limit=` (default and most 500) and
+  `&after=<txid>:<vout>` (last of the previous page). That still works if
+  the output has been spent in the mempool since; it is a 400 (start over)
+  once a block has spent it or its transaction has left the mempool
+  unmined. If a page ends in an unconfirmed output and the tip moves
+  before the next, start over too, or outputs may repeat or be missed.
 - `GET /api/tx/:txid/outspend/:vout` and `/api/tx/:txid/outspends` —
   whether each output is spent. Confirmed outputs answer
   `{"spent":true}` without the spender; where the transaction's bytes are

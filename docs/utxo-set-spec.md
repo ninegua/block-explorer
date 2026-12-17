@@ -235,6 +235,9 @@ in about 2^48 hashes, hours on a GPU, and pay to both. So:
     rejected; that catches a cursor from another address. Then the walk
     continues.
   - **If that outpoint was spent** in the meantime, the client starts over.
+  - **With the mempool** (2026-12-17): the outputs it spends are left
+    out and those it funds listed, ahead of the set's (step 2e, "UTXO
+    lists"). There a cursor spent only in the mempool still works.
   - **The largest address** holds 1,533,184 UTXOs, so its full listing
     takes many pages.
 - **While the set is in transition** after a reorg, or halted, these
@@ -2718,7 +2721,8 @@ reads the set.
     if `blocks_applied` or `log.blocks_undone` changed during the read
     (the dump's block undone and applied again).
 
-**Built (2026-12-07), not deployed.**
+**Built (2026-12-07).** Deployed 2026-12-07, 20:50 UTC (main `c3a9230`;
+`deployed/MANIFEST.md` of #45).
 - **The code:**
   - `main.mo`: the engine behind `SnapshotPin.PIN` (the snapshot below).
     The statement after the stable `engine` var creates it on the first
@@ -2830,7 +2834,8 @@ failed check now undoes its block and flags it (`#invalidBlock`).
     an undo has shortened;
   - a deep reorg with full-size blocks, to find where the push traps.
 
-**Built (2026-12-07), not deployed.**
+**Built (2026-12-07).** Deployed 2026-12-08, 12:52 UTC (main `e66dd27`;
+`deployed/MANIFEST.md` of #53).
 - **The code:**
   - `UndoLog.mo` (new): the records and their flags, the ring, the window
     with `floor` and its hash, the queue of late frees, the mark, and the
@@ -2964,7 +2969,8 @@ failed check now undoes its block and flags it (`#invalidBlock`).
   Also outspends and address answers for transactions above the newest
   applied block and during a block, and `/block/:hash` for a fork block.
 
-**Built (2026-12-08), not deployed.**
+**Built (2026-12-08).** Deployed 2026-12-08, 12:52 UTC, with step 1e (main
+`e66dd27`; `deployed/MANIFEST.md` of #53).
 - **The code:**
   - The `esplora` package, research-ag/esplora#4 (merged; `mops.toml`
     pins its main by URL, `d1d6b5c` since step 1g): `ScriptStats`, `ScriptSummary`,
@@ -3050,7 +3056,8 @@ failed check now undoes its block and flags it (`#invalidBlock`).
 - **Where the answers differ from blockstream.info:** `tx_count` null and
   nothing spent in `chain_stats`; no spender in a spent outspend; the
   missing-vout and not-stored cases above; the UTXO lists newest first,
-  in pages (electrs: in its index's order, refused over 500); the 503s;
+  in pages (electrs: in no order, refused over 500), and without the
+  mempool until 2026-12-17 (step 2e, "UTXO lists"); the 503s;
   and `extras`, which is mempool.space's.
 - **The upgrade:** no stable variable changes; `moc --stable-compatible`
   passes against `deployed/`. The Candid interface is unchanged.
@@ -3672,9 +3679,8 @@ upload to admission, with a simpler store.
     fee and we don't yet, so replacements are the expected difference;
   - the cost per transaction, measured against "Cost".
 
-**Done (2026-12-09), not deployed yet.** Built and tested; the deploy,
-the uploader on the DAppNode and the mainnet check wait for the user's
-word.
+**Done (2026-12-09).** Deployed 2026-12-09, 18:32 UTC (main `19897c0`;
+`deployed/MANIFEST.md` of #77).
 - **The methods** (main.mo), open to anyone:
   - `push_mempool : (vec blob) -> (Result<vec Verdict, text>)`, a batch
     of raw transactions, parents first. Each gets `#admitted`, `#known`
@@ -4002,7 +4008,10 @@ word.
   signature and its child, the fee and policy reasons, the cap, the
   cluster limits, `inspect`, the sync, the routes, and the Mempool
   page's summary and pages, as admission, an applied block and an undo
-  leave them. test/MempoolPairs.test.mo: the parent its child pays for.
+  leave them. test/MempoolPairs.test.mo: the parent its child pays for;
+  test/MempoolPairsEvict.test.mo: what the two take the place of, that
+  a refused pair leaves the mempool as it was, and what goes for a
+  parent back after an undo.
   The uploader's stream: `mempool-stream.selftest.ts`,
   offline (the parser, ZMTP against a publisher in the process, the
   stream's rules against a fake node and canister).
@@ -4047,8 +4056,8 @@ word.
   their shape, and `/api/tx/:txid/conflicts` and
   `/api/mempool/replacements` in Esplora's style.
 
-**Done (2026-12-10), not deployed yet.** Built and tested; the deploy, the
-frontend's sync and the mainnet check wait for the user's word.
+**Done (2026-12-10).** Deployed 2026-12-10, 13:43 UTC (main `1141299`; the
+frontend synced 13:45; `deployed/MANIFEST.md` of #97).
 - **The decisions** (the user, 2026-12-10):
   - **N = 24:** a group keeps 25 versions (`Mempool.CONFLICT_N`,
     `GROUP_LIMIT`). The recommendation was 10.
@@ -4174,17 +4183,25 @@ frontend's sync and the mainnet check wait for the user's word.
       the version doesn't matter.
     - **Both or neither:** if the child fails a check, in the filter or
       in the callback (a signature, or what changed in the mempool
-      meanwhile), the parent isn't admitted either. The callback looks at
-      the child before it stores the parent, so a refused pair evicts
-      nothing and leaves the mempool as it was.
+      meanwhile), the parent isn't admitted either.
       `min relay fee not met: the child that pays for it must come right
       after it`, or `…, right after it, didn't come in`. The stops and
       the re-entry's prefix don't come between the two.
-      That's when they come in. Later, in the same call or another, the
-      child can go without its parent, as any transaction can: when a
-      full conflict group evicts it, say. The parent then stays, as
-      Core's does when its child is replaced, until another child pays
-      for it or the cap evicts it.
+    - **A refused pair leaves the mempool as it was.** The callback looks
+      at the child before it stores the parent. What the parent takes the
+      place of, in its conflict group, its family or among the kept
+      versions, goes only once the child is in too. (In the first build,
+      of 2026-12-17, it went with the parent, and a child refused after
+      that, for a place in the same group, left it evicted.)
+      One thing goes before the child is in: a waiting descendant that
+      can never be mined with a parent back after an undo ("The sync",
+      below). While it's there the parent may not count, nor the child
+      then. So the look at the child takes it for gone: it counts in no
+      conflict group, family or package, and its bytes are free.
+    - **Later,** in the same call or another, the child can go without its
+      parent, as any transaction can: when a full conflict group evicts
+      it, say. The parent then stays, as Core's does when its child is
+      replaced, until another child pays for it or the cap evicts it.
     - **The global cap** asks once for both, by the rank of the two
       together.
     - **Dust:** a transaction may have one dust output if it pays no fee
@@ -4198,7 +4215,10 @@ frontend's sync and the mainnet check wait for the user's word.
       checked again.
     - **Cost:** about 2,000 instructions more per transaction. On the
       bench the filter of 100 takes 37.91M instead of 37.71M, their
-      admission 193.33M instead of 193.06M.
+      admission 193.33M instead of 193.06M. Admitting such a pair takes
+      0.75M (bench/mempool-pairs.bench.mo), as the child is checked
+      twice, 400 of them in a batch as 100; two transactions that each
+      pay for themselves, 0.58M.
     - **Still not Core's:** one child paying for several such parents
       (Core takes them by `submitpackage`; from its peers only one
       parent with one child, as here); two versions of such a parent,
@@ -4235,7 +4255,10 @@ frontend's sync and the mainnet check wait for the user's word.
   - **A parent back after an undo** evicts a waiting descendant whose
     own ancestry (it and its other ancestors) spends an outpoint the
     parent or an ancestor spends: the two can never be mined together,
-    and the network's mempool has the parent.
+    and the network's mempool has the parent. They go first, so the
+    parent's own check is without them: its conflict group, its
+    ancestors' families, who counts, and the room under the global cap.
+    Only its own 100 descendants still include them.
   - **A block in progress undone** puts back what its spends took. An
     upload that spends a journaled version's outpoint meanwhile is
     admitted (2c rejected it), and the undo puts the journaled version
@@ -4692,12 +4715,20 @@ the mainnet check ran:
   ancestor. A parent whose child pays for it (CPFP) so goes only as low
   as the child ranks. The newcomer counts as its conflict group, with
   it, would count it.
+  With a parent back after an undo in the batch, what goes has to rank
+  below the newcomer both in the store as it is and once the batch is in:
+  a version may count then, when the one it loses to can't be mined with
+  that parent. So a child that finds room in the look at it has it once
+  its parent is in.
   - **Kept:** what a block holds (its inputs stay taken until the block
     is applied), and one with a descendant in the journal (an undo puts
     it back) or in the batch (not ranked yet).
   - **Not enough** among the 200 lowest (`ROOM_WALK`; in admission,
     the batch's transactions admitted so far, which the filter didn't
     see, not counted): "mempool full".
+    For the child of a parent just admitted, the look at it found the
+    room among those 200. The parent may have moved others below that, so
+    admission goes on until it gets there.
   - **The filter plans the room,** so `inspect` answers as admission
     will, and refuses a later transaction of the batch whose ancestor
     the plan evicts; admission evicts. The plan evicts only the
@@ -4734,6 +4765,81 @@ the mainnet check ran:
   instructions than a query may here"), not what the read had so far,
   rather than trap at a query's limit: on 2026-12-14, a mempool of
   15,000 mostly in chains of 6 to 25 took `/api/fee-estimates` past 5B.
+- **UTXO lists** (`/address/:address/utxo` and `/scripthash/:hash/utxo`,
+  2026-12-17, deployed that day, 11:11 UTC, main `d27f798`,
+  `deployed/MANIFEST.md` of #147; `Mempool.outputsIn`, `Esplora.utxoPage`).
+  Until then they listed the set alone, where electrs applies its
+  mempool: on 2026-12-17 we still listed outputs that a mempool
+  transaction spent, and missed those one funded.
+  - **What electrs does** (Blockstream/electrs `5b6a9ca`,
+    `src/new_index/query.rs` and `mempool.rs`, `utxo`): the confirmed
+    UTXOs, less those any mempool transaction spends, then the outputs
+    mempool transactions pay the script, less those another one spends,
+    `{"confirmed":false}`. Over 500 (`--utxos-limit`), counted before and
+    after, it refuses. The confirmed ones come from a hash map, in no
+    order.
+  - **Ours is the same list,** by the transactions the ranking counts:
+    electrs's node keeps one version of a conflict. An output that only an
+    outranked version spends stays listed (its `/outspend` names that
+    version), and what such a version pays isn't.
+  - **A block the set hasn't applied** (its txids are complete, the raw
+    upload isn't there yet): its transactions that the mempool has count
+    too, whatever the ranking says, and the versions that conflict with
+    them don't. The set still has what they spend and not yet what they
+    pay; that is listed with the block's status. Without this, each block
+    would bring the outputs it spent back into the list until its apply.
+    The list is the same before and after the apply, but for
+    transactions the mempool never had (only the blocks' txids are read).
+    While more than two blocks wait, the versions that conflict with
+    theirs stay, as in the view.
+  - **An apply that pauses inside a transaction:** queries are answered
+    between its steps. The mempool's copy left the store at its first
+    input, so until it's applied whole the list takes it from the
+    journal (`Mempool.partialOf`): the inputs still to come count as
+    spent, and the outputs the set doesn't have yet are listed, by the
+    engine's cursor. The versions it beats only by a later input are
+    still in the store; `heldOf` leaves them out, for the whole view. So
+    the list is the same at every pause too.
+  - **The order,** newest first: the unconfirmed, by admission, the last
+    first; then such a block's, then the set's, the last in the chain
+    first; a transaction's highest vout first. Unconfirmed first, unlike
+    electrs: an output mined between two pages then stays ahead of a
+    cursor in the set, neither repeated nor missed. Last, it would move
+    from behind the cursor to the front, and be missed.
+  - **The cursor** is a place in that order, not an output of the list. A
+    cursor in the set goes on there, also when the mempool has spent it.
+    Else it's looked up in the mempool's store, by its transaction's
+    admission number or, in a block, its F, and goes on from there, also
+    when it has been spent in the mempool or outranked. Else (a block
+    spent it, its transaction was evicted or lost, another script's) the
+    400 as before.
+  - **Not covered: a block between two pages, the first of which ended in
+    an unconfirmed output.** What was mined goes from its place among the
+    unconfirmed to the confirmed: an output already listed may repeat,
+    and if the cursor itself was mined, the unconfirmed ones after it are
+    missed. `<txid>:<vout>` doesn't say whether the client saw it
+    unconfirmed, so the route can't refuse it. The client starts over if
+    the tip has moved. With the default limit that takes an address with
+    500 unconfirmed outputs or more.
+  - **No mempool,** or none of its transactions touching the script: the
+    set's list as before, one lookup more.
+  - **Cost.** The script's mempool transactions are read until the page is
+    full, and again for what a block holds while one waits to be applied.
+    Each UTXO of the set is a lookup in the mempool's spends. On
+    the view's bench, a script with 300 unconfirmed outputs and 660 UTXOs,
+    all spent by those 300 transactions: 197M for the page, which lists
+    the 300 and walks past the 660; 1.6M with `limit=1`. That is 0.2M an
+    output. With mainnet's page reads (about ten at 80K each, modeled),
+    up to 1M.
+  - **The stop:** asked every 16 steps, a step being an output looked up or
+    a transaction read; a 503 as for the view's other reads, never a
+    short list. A page's own 500 stay far below it, but what is spent
+    and walked past isn't bounded by the page: at 1M each, about 4,000 of
+    an address's UTXOs in a row spent in the mempool end it.
+  - **The typed query** is left as it is: a script's `utxos` are the
+    set's, and its `mempool` part has what the mempool pays and spends of
+    it (counts, sums, the newest 50 transactions) apart.
+  - **Tests:** `test/MempoolUtxo.test.mo`.
 - **The typed query:** `mempool_blocks` (the projected blocks and the
   estimates); a mempool transaction's `view` (its package, counted, the
   vsize in front, its projected block), also in `mempool_entry`; a
