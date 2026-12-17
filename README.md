@@ -525,7 +525,7 @@ stable state automatically. There is no `share`/`unshare` dance and no
 In `block_explorer`, top-level stable values (`chain`, `raw`, `engine`,
 `undoLog`, `rawAhead`, `spentIndex`, `ratesFrom`, `txRecords`,
 `doubleSpends`, `reorgedSpends`) are restored as-is on upgrade. Startup
-statements only run on fresh install or when a field is newly introduced:
+statements only run on install/upgrade or when a field is newly introduced:
 `initGenesis` is guarded by `chain.initialized`; the engine/undo-log/
 deletion-index/rates switches create or recover state at startup (for
 example, restarting the raw upload at the snapshot height when the engine is
