@@ -647,13 +647,18 @@ timer interval, 0 when stopped).
   transactions (including mempool placeholders), and the mempool uploader
   (a ZMQ/poll stream plus periodic passes with precheck); also the
   snapshot loader/checker and UTXO comparison tools. Its `dist/` is
-  checked in and CI verifies it matches `src/`. A failing-script
-  rejection is final for the uploader process's life; any other rejection
-  is retried once the canister applies another block or after
-  `RETRY_AFTER` (600 s), precheck first. Between passes the uploader reads
-  `status` every 5 s for the newest applied block, starts the next pass
-  immediately when a new block appears, and a rejection holds only while
-  the newest applied block is the one from when its call was made.
+  checked in and CI verifies it matches `src/`. Rejections are handled
+  separately:
+  - A failing-script rejection is final across applied-block changes and
+    stays recorded while the transaction is in the node's mempool. If a
+    pass finds the transaction has left the node's mempool, its record is
+    dropped, so it can be retried if the transaction later reappears.
+  - Any other rejection is stale and retried once the canister applies
+    another block or after `RETRY_AFTER` (600 s), precheck first. A stale
+    rejection holds only while the newest applied block is the one from
+    when its call was made. Between passes the uploader reads `status`
+    every 5 s for the newest applied block and starts the next pass
+    immediately when a new block appears.
 - [scripts/utxo-snapshot.py](scripts/utxo-snapshot.py) — converts Bitcoin
   Core's `dumptxoutset` into the snapshot format, cuts chunks, and builds
   the tree. Other scripts handle header fetching/pushing, coinbase backfill
