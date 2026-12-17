@@ -2721,7 +2721,8 @@ reads the set.
     if `blocks_applied` or `log.blocks_undone` changed during the read
     (the dump's block undone and applied again).
 
-**Built (2026-12-07), not deployed.**
+**Built (2026-12-07).** Deployed 2026-12-07, 20:50 UTC (main `c3a9230`;
+`deployed/MANIFEST.md` of #45).
 - **The code:**
   - `main.mo`: the engine behind `SnapshotPin.PIN` (the snapshot below).
     The statement after the stable `engine` var creates it on the first
@@ -2833,7 +2834,8 @@ failed check now undoes its block and flags it (`#invalidBlock`).
     an undo has shortened;
   - a deep reorg with full-size blocks, to find where the push traps.
 
-**Built (2026-12-07), not deployed.**
+**Built (2026-12-07).** Deployed 2026-12-08, 12:52 UTC (main `e66dd27`;
+`deployed/MANIFEST.md` of #53).
 - **The code:**
   - `UndoLog.mo` (new): the records and their flags, the ring, the window
     with `floor` and its hash, the queue of late frees, the mark, and the
@@ -2967,7 +2969,8 @@ failed check now undoes its block and flags it (`#invalidBlock`).
   Also outspends and address answers for transactions above the newest
   applied block and during a block, and `/block/:hash` for a fork block.
 
-**Built (2026-12-08), not deployed.**
+**Built (2026-12-08).** Deployed 2026-12-08, 12:52 UTC, with step 1e (main
+`e66dd27`; `deployed/MANIFEST.md` of #53).
 - **The code:**
   - The `esplora` package, research-ag/esplora#4 (merged; `mops.toml`
     pins its main by URL, `d1d6b5c` since step 1g): `ScriptStats`, `ScriptSummary`,
@@ -3676,9 +3679,8 @@ upload to admission, with a simpler store.
     fee and we don't yet, so replacements are the expected difference;
   - the cost per transaction, measured against "Cost".
 
-**Done (2026-12-09), not deployed yet.** Built and tested; the deploy,
-the uploader on the DAppNode and the mainnet check wait for the user's
-word.
+**Done (2026-12-09).** Deployed 2026-12-09, 18:32 UTC (main `19897c0`;
+`deployed/MANIFEST.md` of #77).
 - **The methods** (main.mo), open to anyone:
   - `push_mempool : (vec blob) -> (Result<vec Verdict, text>)`, a batch
     of raw transactions, parents first. Each gets `#admitted`, `#known`
@@ -4006,7 +4008,10 @@ word.
   signature and its child, the fee and policy reasons, the cap, the
   cluster limits, `inspect`, the sync, the routes, and the Mempool
   page's summary and pages, as admission, an applied block and an undo
-  leave them. test/MempoolPairs.test.mo: the parent its child pays for.
+  leave them. test/MempoolPairs.test.mo: the parent its child pays for;
+  test/MempoolPairsEvict.test.mo: what the two take the place of, that
+  a refused pair leaves the mempool as it was, and what goes for a
+  parent back after an undo.
   The uploader's stream: `mempool-stream.selftest.ts`,
   offline (the parser, ZMTP against a publisher in the process, the
   stream's rules against a fake node and canister).
@@ -4051,8 +4056,8 @@ word.
   their shape, and `/api/tx/:txid/conflicts` and
   `/api/mempool/replacements` in Esplora's style.
 
-**Done (2026-12-10), not deployed yet.** Built and tested; the deploy, the
-frontend's sync and the mainnet check wait for the user's word.
+**Done (2026-12-10).** Deployed 2026-12-10, 13:43 UTC (main `1141299`; the
+frontend synced 13:45; `deployed/MANIFEST.md` of #97).
 - **The decisions** (the user, 2026-12-10):
   - **N = 24:** a group keeps 25 versions (`Mempool.CONFLICT_N`,
     `GROUP_LIMIT`). The recommendation was 10.
@@ -4178,17 +4183,25 @@ frontend's sync and the mainnet check wait for the user's word.
       the version doesn't matter.
     - **Both or neither:** if the child fails a check, in the filter or
       in the callback (a signature, or what changed in the mempool
-      meanwhile), the parent isn't admitted either. The callback looks at
-      the child before it stores the parent, so a refused pair evicts
-      nothing and leaves the mempool as it was.
+      meanwhile), the parent isn't admitted either.
       `min relay fee not met: the child that pays for it must come right
       after it`, or `…, right after it, didn't come in`. The stops and
       the re-entry's prefix don't come between the two.
-      That's when they come in. Later, in the same call or another, the
-      child can go without its parent, as any transaction can: when a
-      full conflict group evicts it, say. The parent then stays, as
-      Core's does when its child is replaced, until another child pays
-      for it or the cap evicts it.
+    - **A refused pair leaves the mempool as it was.** The callback looks
+      at the child before it stores the parent. What the parent takes the
+      place of, in its conflict group, its family or among the kept
+      versions, goes only once the child is in too. (In the first build,
+      of 2026-12-17, it went with the parent, and a child refused after
+      that, for a place in the same group, left it evicted.)
+      One thing goes before the child is in: a waiting descendant that
+      can never be mined with a parent back after an undo ("The sync",
+      below). While it's there the parent may not count, nor the child
+      then. So the look at the child takes it for gone: it counts in no
+      conflict group, family or package, and its bytes are free.
+    - **Later,** in the same call or another, the child can go without its
+      parent, as any transaction can: when a full conflict group evicts
+      it, say. The parent then stays, as Core's does when its child is
+      replaced, until another child pays for it or the cap evicts it.
     - **The global cap** asks once for both, by the rank of the two
       together.
     - **Dust:** a transaction may have one dust output if it pays no fee
@@ -4202,7 +4215,10 @@ frontend's sync and the mainnet check wait for the user's word.
       checked again.
     - **Cost:** about 2,000 instructions more per transaction. On the
       bench the filter of 100 takes 37.91M instead of 37.71M, their
-      admission 193.33M instead of 193.06M.
+      admission 193.33M instead of 193.06M. Admitting such a pair takes
+      0.75M (bench/mempool-pairs.bench.mo), as the child is checked
+      twice, 400 of them in a batch as 100; two transactions that each
+      pay for themselves, 0.58M.
     - **Still not Core's:** one child paying for several such parents
       (Core takes them by `submitpackage`; from its peers only one
       parent with one child, as here); two versions of such a parent,
@@ -4239,7 +4255,10 @@ frontend's sync and the mainnet check wait for the user's word.
   - **A parent back after an undo** evicts a waiting descendant whose
     own ancestry (it and its other ancestors) spends an outpoint the
     parent or an ancestor spends: the two can never be mined together,
-    and the network's mempool has the parent.
+    and the network's mempool has the parent. They go first, so the
+    parent's own check is without them: its conflict group, its
+    ancestors' families, who counts, and the room under the global cap.
+    Only its own 100 descendants still include them.
   - **A block in progress undone** puts back what its spends took. An
     upload that spends a journaled version's outpoint meanwhile is
     admitted (2c rejected it), and the undo puts the journaled version
@@ -4696,12 +4715,20 @@ the mainnet check ran:
   ancestor. A parent whose child pays for it (CPFP) so goes only as low
   as the child ranks. The newcomer counts as its conflict group, with
   it, would count it.
+  With a parent back after an undo in the batch, what goes has to rank
+  below the newcomer both in the store as it is and once the batch is in:
+  a version may count then, when the one it loses to can't be mined with
+  that parent. So a child that finds room in the look at it has it once
+  its parent is in.
   - **Kept:** what a block holds (its inputs stay taken until the block
     is applied), and one with a descendant in the journal (an undo puts
     it back) or in the batch (not ranked yet).
   - **Not enough** among the 200 lowest (`ROOM_WALK`; in admission,
     the batch's transactions admitted so far, which the filter didn't
     see, not counted): "mempool full".
+    For the child of a parent just admitted, the look at it found the
+    room among those 200. The parent may have moved others below that, so
+    admission goes on until it gets there.
   - **The filter plans the room,** so `inspect` answers as admission
     will, and refuses a later transaction of the batch whose ancestor
     the plan evicts; admission evicts. The plan evicts only the
@@ -4739,7 +4766,8 @@ the mainnet check ran:
   rather than trap at a query's limit: on 2026-12-14, a mempool of
   15,000 mostly in chains of 6 to 25 took `/api/fee-estimates` past 5B.
 - **UTXO lists** (`/address/:address/utxo` and `/scripthash/:hash/utxo`,
-  2026-12-17, not deployed yet; `Mempool.outputsIn`, `Esplora.utxoPage`).
+  2026-12-17, deployed that day, 11:11 UTC, main `d27f798`,
+  `deployed/MANIFEST.md` of #147; `Mempool.outputsIn`, `Esplora.utxoPage`).
   Until then they listed the set alone, where electrs applies its
   mempool: on 2026-12-17 we still listed outputs that a mempool
   transaction spent, and missed those one funded.
