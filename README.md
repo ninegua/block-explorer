@@ -49,14 +49,16 @@ log (`undoLog`), deletion index (`spentIndex`), per-transaction records
     always see 32-byte hashes. A lookup of a hash whose trailing bytes are
     non-zero (such as a txid) simply returns `null`.
   - **Value**: an 80-byte [HeaderValue](src/block_explorer/HeaderValue.mo):
-    `version`, `firstTxIndex` (F), `height`, 16-byte `cumWork`,
-    `firstSeen`, `coinbaseEnd`, and the raw header's `merkle`, `time`,
-    `bits`, `nonce`. No `prev_hash` is stored: the parent of index `i` is
-    the key at index `i - 1` (zero for genesis).
+    `version`, `firstTxIndex` (F, the global index of the block's first
+    transaction), `height`, 16-byte `cumWork`, `firstSeen`, `coinbaseEnd`,
+    and the raw header's `merkle`, `time`, `bits`, `nonce`. No `prev_hash`
+    is stored: the parent of index `i` is the key at index `i - 1` (zero
+    for genesis).
   - Root arity 4^9, `pointer_size = 3` (up to 2^23 ≈ 8.4 M headers).
 - **`forks`** — a `heaviest-chain` `ForkStore` holding every non-canonical
   block in full (header fields, height, cumulative work, first-seen, and
-  optionally its `ForkBody`: txids, firstTxIndex, coinbase bytes on heap).
+  optionally its `ForkBody`: txids, `firstTxIndex` (global F), coinbase
+  bytes on heap).
   Fork bodies are kept on heap; canonical body/coinbase bytes live in the
   trie/region below.
 - **`reorgLog`** — stable `List` of `ReorgEvent`s.
@@ -76,7 +78,9 @@ log (`undoLog`), deletion index (`spentIndex`), per-transaction records
 - **`txTrie`** — a `mo:stable-trie` `Enumeration` over canonical transaction
   ids: 32-byte key (internal LE) → 3-byte LE block height. Its enumeration
   index is the transaction's global canonical serial number `F`; a block's
-  `firstTxIndex` (in `HeaderValue`) gives the position within a block.
+  `firstTxIndex` (in `HeaderValue`) is the global `F` of the block's first
+  transaction. A transaction's position within its block is its global
+  txid-trie index minus `firstTxIndex` (`Chain.canonicalLocation`).
   Root arity 4^14, `pointer_size = 4` (up to 2^31 txids).
 - Canonical bodies must be uploaded in strict height order (genesis first)
   through `push_body` or chunked `push_body_chunk`; fork bodies can be
