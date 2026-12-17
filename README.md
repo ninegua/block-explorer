@@ -151,11 +151,12 @@ log (`undoLog`), deletion index (`spentIndex`), per-transaction records
   stable `Region`: seconds pending before its block (or longer/not seen)
   plus history flags (versions replaced, double-spend, other witness,
   BIP125). Undo truncates records back to the undone block's first `F`.
-- **`ratesFrom : ?Nat`** marks the first block whose stored fee rates use
-  Core `getblockstats` percentiles by weight, in milli-sat/vB (saturating
-  at 2^32−1). Records before that held whole sat/vB × 1000. HTTP block
-  routes round down to whole sat/vB; the typed query keeps exact
-  milli-sat/vB rates.
+- **`ratesFrom : ?Nat`** marks the first block whose stored fee rates
+  follow Core's `getblockstats` (percentiles by weight); the rates of
+  earlier records are not served. Rates are stored in milli-sat/vB
+  (saturating at 2^32−1). Records written before that precision came
+  (2026-12-15) hold whole sat/vB × 1000. HTTP block routes round down to
+  whole sat/vB; the typed query returns the milli-sat/vB rates as stored.
 
 ### 1.4 Mempool state
 
@@ -175,6 +176,16 @@ log (`undoLog`), deletion index (`spentIndex`), per-transaction records
   mempool would hold with the newcomer in: a fee bump takes the place of
   the versions it replaces, and versions that lose use none of the 64 (if
   one later wins, its cluster can exceed 64 and nothing more joins it).
+- A transaction below the min relay fee (100 sat/kvB), such as a zero-fee
+  Lightning commitment, comes in only with a child that pays for it: the
+  very next transaction of the same `push_mempool` batch must spend it, and
+  the two together must pay that fee. Both are admitted or neither is, and
+  nothing is remembered between calls. A transaction that pays no fee may
+  have one dust output, which whatever spends that transaction must spend
+  too while it is unconfirmed (Core's ephemeral dust). If the child leaves
+  the mempool later, the parent stays, as in Core. What still differs from
+  Core's package rules is in [docs/utxo-set-spec.md](docs/utxo-set-spec.md),
+  “A parent its child pays for”.
 - Separately, the losing versions in a family are bounded: a transaction
   has at most `FAMILY_LIMIT = 100` stored descendants, counting every
   version. Over it, the lowest package fee rates go, each with its
@@ -216,7 +227,7 @@ The dominant consumers and their bounds:
 | Txid trie | 32-byte key + 3-byte height per canonical txid; fixed ~1 GiB root at arity 4^14; `pointer_size = 4` caps at ~2.1 B txids; height value caps at 2^24 blocks |
 | Coinbases region | Witness-stripped canonical coinbase bytes (variable, a few hundred bytes per block) |
 | Raw uploads | 512 MiB ring + 122-byte record per block above H0 + heap maps/staging |
-| UTXO set | 18-byte UTXO entries, 37/49-byte address records + fixed roots (4^14, 4^14, 4^13) + buddy allocator. At snapshot height 978,844 the spec counts ~162 M UTXOs and ~59.8 M address records; the live mainnet canister uses on the order of 160 GB (see [deployed/MANIFEST.md](deployed/MANIFEST.md)) |
+| UTXO set | 18-byte UTXO entries, 37/49-byte address records + fixed roots (4^14, 4^14, 4^13) + buddy allocator. The spec's sizes are for height 978,844: ~162 M UTXOs and ~59.8 M address records (the pinned snapshot is at 979,170). On mainnet the whole canister, not only the set, uses about 81 GB of stable memory and 2 GB of heap (2026-12-17); a canister snapshot, while one is kept, adds as much again |
 | Undo log / deletion index | 256 MiB ring; 100-block window; deletion index ~16 B per deleted address plus 32 KiB filter per block |
 | Tx records | 4 bytes per applied transaction, retained permanently from F₀ |
 | Mempool | Transient heap, capped at 100 MB of transaction bytes; double-spend log capped at 100 MB stable |
@@ -268,8 +279,9 @@ Not stored:
   same with a big-endian `hash_be_hex`.
 - `push_headers(headers : [Blob])` — batch push in order; stops at first
   error or when heap reaches 1 GiB. Returns
-  `{ accepted; tip_height; last_error }`. Capped at `MAX_PUSH_BATCH =
-  20_000` headers per call.
+  `Result<{ accepted; tip_height; last_error }, Text>`: `#ok` also for a
+  batch that stopped early (the reason is in `last_error`), `#err` for one
+  over `MAX_PUSH_BATCH = 20_000` headers.
 - `push_body(block_hash_internal : Blob, txids : [Blob], coinbase_tx : Blob)`
   — index a block body against its stored merkle root and coinbase.
 - `push_body_chunk(block_hash_internal, start, txids, proof)` — chunked
@@ -277,7 +289,8 @@ Not stored:
   `#offset` afterwards; `proof` is the right-peaks proof for the leaves
   after the chunk (empty for the last chunk).
 - `push_bodies(batch : [(Blob, [Blob], Blob)])` — batched `push_body`;
-  returns `{ accepted; duplicate; last_error }`.
+  returns `Result<{ accepted; duplicate; last_error }, Text>`, `#err` only
+  for an empty batch.
 - `push_coinbases_backfill(start_height, coinbases)` and
   `push_fork_coinbase(block_hash_internal, coinbase)` — coinbase backfill.
 - `push_wtxids(block_hash_internal, start, wtxids, proof)` — wtxid chunks,
@@ -412,7 +425,9 @@ is in transition after a reorg):
 - `GET /api/address/:address/utxo` and `/api/scripthash/:hash/utxo` —
   newest first, paged with `?limit=` (default and most 500) and
   `&after=<txid>:<vout>` (last of the previous page; 400 if it is no
-  longer an unspent output of that address).
+  longer an unspent output of that address). Confirmed outputs only: unlike
+  electrs's, the list ignores the mempool, so it still has outputs a
+  mempool transaction spends and lacks those one creates.
 - `GET /api/tx/:txid/outspend/:vout` and `/api/tx/:txid/outspends` —
   whether each output is spent. Confirmed outputs answer
   `{"spent":true}` without the spender; where the transaction's bytes are
@@ -525,13 +540,14 @@ stable state automatically. There is no `share`/`unshare` dance and no
 In `block_explorer`, top-level stable values (`chain`, `raw`, `engine`,
 `undoLog`, `rawAhead`, `spentIndex`, `ratesFrom`, `txRecords`,
 `doubleSpends`, `reorgedSpends`) are restored as-is on upgrade. Startup
-statements only run on install/upgrade or when a field is newly introduced:
-`initGenesis` is guarded by `chain.initialized`; the engine/undo-log/
-deletion-index/rates switches create or recover state at startup (for
-example, restarting the raw upload at the snapshot height when the engine is
-first created, or trapping an undo-log upgrade that finds a block applied in
-part). The apply chain is re-started by a 0-second timer at every start if
-work is pending, and the mempool hash indexes are reseeded.
+statements run at every start, that is on install and on each upgrade;
+guards make the one-time parts run once: `initGenesis` is guarded by
+`chain.initialized`, and the engine/undo-log/deletion-index/rates switches
+create a value only while it is still null (for example, restarting the raw
+upload at the snapshot height when the engine is first created, or trapping
+an undo-log upgrade that finds a block applied in part). The apply chain is
+re-started by a 0-second timer at every start if work is pending, and the
+mempool hash indexes are reseeded.
 
 Transient state is rebuilt or dropped on upgrade: the Prometheus renderer,
 tracker gauges and cost meters reset; the mempool (transactions, ranking,
@@ -647,8 +663,10 @@ timer interval, 0 when stopped).
   transactions (including mempool placeholders), and the mempool uploader
   (a ZMQ/poll stream plus periodic passes with precheck); also the
   snapshot loader/checker and UTXO comparison tools. Its `dist/` is
-  checked in and CI verifies it matches `src/`. Rejections are handled
-  separately:
+  checked in and CI verifies it matches `src/`. The mempool uploader sends
+  a parent below the min relay fee right before the child that pays for it,
+  in the same batch (`mempool-pairs.ts`), and holds it back while that
+  child can't go yet. Rejections are handled separately:
   - A failing-script rejection is final across applied-block changes and
     stays recorded while the transaction is in the node's mempool. If a
     pass finds the transaction has left the node's mempool, its record is
